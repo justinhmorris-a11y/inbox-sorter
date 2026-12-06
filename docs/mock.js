@@ -5,7 +5,9 @@
   if (!/[?&]mock=1/.test(global.location.search)) return;
   global.SORTER_MOCK = true;
 
-  var settings = {}, handlers = {}, highlighted = [];
+  // ?pick=MOCK-21,MOCK-22: emails already highlighted when the pane opens. ?slowlist=1: the date-range read is slow (it loses the race).
+  var pick = /[?&]pick=([^&]+)/.exec(global.location.search), slowList = /[?&]slowlist=1/.test(global.location.search);
+  var settings = {}, handlers = {}, highlighted = pick ? pick[1].split(',') : [];
   global.MockSelect = function (ids) { highlighted = ids; if (handlers.selectedItemsChanged) handlers.selectedItemsChanged(); };
   var item = { from: { emailAddress: 'donotreply@email.sportsdirect.com', displayName: 'Sports Direct' }, subject: 'Outlet savings under £50', dateTimeCreated: new Date(Date.now() - 3 * 86400000), itemId: 'MOCK-1' };
   global.MockOpen = function (addr, name, subject, when, id) { item.from = { emailAddress: addr, displayName: name }; item.subject = subject; item.dateTimeCreated = when || new Date(); item.itemId = id || null; if (handlers.itemChanged) handlers.itemChanged(); };
@@ -18,7 +20,7 @@
       roamingSettings: { get: function (k) { return settings[k]; }, set: function (k, v) { settings[k] = v; }, saveAsync: function (cb) { cb({ status: 'succeeded' }); } },
       mailbox: { item: item, addHandlerAsync: function (type, fn) { handlers[type] = fn; }, convertToRestId: function (id) { return id; },
         convertToEwsId: function (id) { return id; }, displayMessageForm: function (id) { global.MockLog.opened = id; },
-        getSelectedItemsAsync: function (cb) { if (/[?&]noselect=1/.test(global.location.search)) throw new Error("Elevated permission is required to call the method: 'getSelectedItemsAsync'."); cb({ status: 'succeeded', value: highlighted.map(function (id) { return { itemId: id, itemType: 'Message' }; }) }); } }
+        getSelectedItemsAsync: function (cb) { if (/[?&]noselect=1/.test(global.location.search)) throw new Error("Elevated permission is required to call the method: 'getSelectedItemsAsync'."); var v = highlighted.map(function (id) { return { itemId: id, itemType: 'Message' }; }); setTimeout(function () { cb({ status: 'succeeded', value: v }); }, 0); } }   // async, like Outlook
     }
   };
 
@@ -68,7 +70,7 @@
       return new Promise(function (resolve, reject) {
         setTimeout(function () {
           try { resolve(route(method, decodeURIComponent(url), body)); } catch (e) { reject(e); }
-        }, 25);
+        }, slowList && /receivedDateTime ge/.test(decodeURIComponent(url)) ? 600 : 25);
       });
     }
   };

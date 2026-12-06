@@ -319,6 +319,21 @@ const assert = require('assert');
   console.log('highlighted + safety net: filed with a note');
 
   await multi.close();
+  // emails already highlighted when the pane opens, and the date-range read finishes after them: Tidy must not stay greyed
+  const race = await browser.newPage({ viewport: { width: 350, height: 900 } });
+  race.on('pageerror', e => errors.push('pageerror: ' + e.message));
+  await race.route('**/appsforoffice.microsoft.com/**', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
+  await race.goto('http://localhost:8123/taskpane.html?mock=1&slowlist=1&pick=MOCK-12,MOCK-24,MOCK-5');
+  await race.waitForFunction(() => /^Highlighted · 3 emails · 3 to file/.test(document.getElementById('summary').textContent), null, { timeout: 10000 });
+  await race.waitForFunction(() => !document.getElementById('refresh').classList.contains('spin'), null, { timeout: 10000 });
+  await race.waitForTimeout(100);
+  assert.ok(/^Highlighted · 3 emails/.test(await race.textContent('#summary')), 'still the highlighted view after the slow read lands');
+  assert.ok(!(await race.isDisabled('#tidy')), 'Tidy usable once the slow read lands: ' + (await race.textContent('#tidy')));
+  await race.click('#tidy');
+  await race.waitForFunction(() => /Tidy now$/.test(document.getElementById('tidy').textContent), null, { timeout: 10000 });
+  assert.deepStrictEqual((await race.evaluate(() => window.MockLog.moves)).map(m => m.id).sort(), ['MOCK-12', 'MOCK-24', 'MOCK-5'], 'tidied exactly the highlighted emails');
+  console.log('highlighted before the pane opened: Tidy usable, filed the 3 highlighted');
+  await race.close();
   // Outlook refusing the highlighted-emails call (older manifest) must not break the pane
   const refused = await browser.newPage();
   await refused.route('**/appsforoffice.microsoft.com/**', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));

@@ -118,11 +118,17 @@
       S.messages = listed;
       S.senders = E.buildSenders(S.messages);
       await gatherEvidence();
-      if (seq !== refreshSeq) return;
+      if (seq !== refreshSeq || S.focus) return;
       S.busy = false;
       replan();
-    } catch (err) { if (seq === refreshSeq) showError(err); }
-    finally { if (seq === refreshSeq) { S.busy = false; $('refresh').classList.remove('spin'); } }
+    } catch (err) { if (seq === refreshSeq && !S.focus) showError(err); }
+    finally {
+      if (seq === refreshSeq) {
+        S.busy = false; $('refresh').classList.remove('spin');
+        // emails were highlighted while this read ran and their view is already drawn (with Tidy greyed, as we were busy): redraw it
+        if (S.focus && S.focus.length) render();
+      }
+    }
   }
 
   /** Look at the headers of one message per unfamiliar sender (unsubscribe link, bulk / automated markers). */
@@ -606,7 +612,10 @@
     }
   }
   async function loadHighlighted(items, run) {
-    if (!S.focus) { S.focus = []; S.editing = null; S.open.stay = true; showLoading('Looking at ' + items.length + ' highlighted emails...'); }   // highlighted: the senders without a rule are the point, so show them
+    if (!S.focus) {   // highlighted: the senders without a rule are the point, so show them
+      S.focus = []; S.editing = null; S.open.stay = true; showLoading('Looking at ' + items.length + ' highlighted emails...');
+      S.rows = []; $('tidy').disabled = true; $('tidy').textContent = 'Tidy now';   // the previous view's plan must not be tidied while this loads
+    }
     var i = 0, found = [], seen = {};
     async function worker() {
       while (i < items.length) {
