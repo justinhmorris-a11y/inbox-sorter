@@ -132,9 +132,10 @@
     var url = '/me/mailFolders/inbox/messages?$filter=' + encodeURIComponent("from/emailAddress/address eq '" + String(address).replace(/'/g, "''") + "'") + '&' + INBOX_SELECT + '&$top=500';
     return pageAll(url, onProgress);
   }
-  /** Every unread inbox email, newest first (sorted here: Graph is picky about $orderby next to a $filter on another field). */
-  async function listInboxUnread(onProgress) {
-    var out = await pageAll('/me/mailFolders/inbox/messages?$filter=' + encodeURIComponent('isRead eq false') + '&' + INBOX_SELECT + '&$top=500', onProgress);
+  /** Every unread inbox email received since `since`, newest first (sorted here: Graph is picky about $orderby next to a $filter on another field). */
+  async function listInboxUnread(since, onProgress) {
+    var filter = 'isRead eq false and receivedDateTime ge ' + since.toISOString().slice(0, 19) + 'Z';
+    var out = await pageAll('/me/mailFolders/inbox/messages?$filter=' + encodeURIComponent(filter) + '&' + INBOX_SELECT + '&$top=500', onProgress);
     return out.sort(function (a, b) { return b.received - a.received; });
   }
   /** The whole inbox, newest first. */

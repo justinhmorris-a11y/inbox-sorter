@@ -103,6 +103,7 @@
     var days = parseInt(key, 10) || 7;
     return [new Date(y, m, d - days + 1), new Date(y, m, d + 1)];
   }
+  function unreadSince() { var t = new Date(); return new Date(t.getFullYear() - 1, t.getMonth(), t.getDate()); }
   function rangeLabel() { return { today: 'Today', yesterday: 'Yesterday', '7': 'Last 7 days', '30': 'Last 30 days', unread: 'All unread' }[S.range] || 'Today'; }
   function scopeLabel() { return S.focus ? 'Highlighted' : rangeLabel(); }
 
@@ -116,8 +117,9 @@
       var r = rangeDates(S.range);
       if (!S.messages.length) showLoading('Reading ' + rangeLabel().toLowerCase() + '...');
       var progress = function (n) { if (seq === refreshSeq && !S.focus) $('summary').textContent = 'Reading... ' + n + ' emails'; };
-      // 'All unread': every unread email in the inbox, however old - Outlook only lets 100 be highlighted for an add-in
-      var listed = S.range === 'unread' ? await G.listInboxUnread(progress) : await G.listInbox(r[0], r[1], progress);
+      // 'All unread': every unread email in the inbox (Outlook only lets 100 be highlighted for an add-in), back 12 months:
+      // Outlook keeps 12 months on the PC and its unread count covers only those, so the two numbers agree
+      var listed = S.range === 'unread' ? await G.listInboxUnread(unreadSince(), progress) : await G.listInbox(r[0], r[1], progress);
       if (seq !== refreshSeq || S.focus) return;
       S.messages = listed;
       S.senders = E.buildSenders(S.messages);
@@ -857,7 +859,7 @@
     var staying = S.rows.filter(function (r) { return r.dest === 'I'; });
 
     if (!S.messages.length) {
-      html += '<div class="state-box"><h2>Nothing here</h2><p>' + (S.focus ? 'None of the highlighted emails could be read.' : (S.range === 'unread' ? 'No unread email in the inbox.' : 'No email in the inbox for ' + esc(rangeLabel().toLowerCase()) + '.')) + '</p></div>';
+      html += '<div class="state-box"><h2>Nothing here</h2><p>' + (S.focus ? 'None of the highlighted emails could be read.' : (S.range === 'unread' ? 'No unread email in the inbox from the last 12 months.' : 'No email in the inbox for ' + esc(rangeLabel().toLowerCase()) + '.')) + '</p></div>';
     } else {
       // 1. suggestions
       if (sug.length) {

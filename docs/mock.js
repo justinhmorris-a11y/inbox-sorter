@@ -57,6 +57,8 @@
     mail('amazon-offers@amazon.co.uk', 'Amazon.co.uk', 'Discover our tablets for every budget', 1, 9, 30),
     mail('info@emails.golfbreaks.com', 'Golfbreaks', 'Golfer, make the Algarve your next stop', 1, 8, 0)
   ];
+  // ?oldunread=1: an unread email from over a year ago (Outlook on the PC no longer holds it, so 'All unread' leaves it out)
+  if (/[?&]oldunread=1/.test(global.location.search)) inbox.push(mail('deals@old-shop.example', 'Old Shop', 'Summer sale ends tonight', 400, 9, 0));
   var headers = { unsub: [{ name: 'List-Unsubscribe', value: '<x>' }] };
   // preview text as Outlook gives it for an HTML newsletter: invisible padding, link targets in <...>, runs of blank lines
   var bodies = { 'amazon-offers@amazon.co.uk': 'Audible deals for Prime members͏ ‌ ͏ ‌ ͏\r\n\r\n\r\n\r\n\r\nStart your free trial<https://www.amazon.example/audible?ref=x>   \r\n\r\nUnsubscribe<https://www.amazon.example/unsub>\r\n' };
@@ -125,7 +127,11 @@
       var mine = inbox.filter(function (x) { return !moved[x.id] && x.from.emailAddress.address === fa; });
       return /\$count=true/.test(url) ? { '@odata.count': mine.length, value: mine.slice(0, 1) } : { value: mine };
     }
-    if (/inbox\/messages/.test(url) && /isRead eq false/.test(url)) return { value: inbox.filter(function (x) { return !moved[x.id] && !x.isRead; }) };
+    if (/inbox\/messages/.test(url) && /isRead eq false/.test(url)) {
+      global.MockLog.unreadUrl = url;
+      var since = /receivedDateTime ge (\S+Z)/.exec(url);
+      return { value: inbox.filter(function (x) { return !moved[x.id] && !x.isRead && (!since || x.receivedDateTime >= since[1].replace('Z', '.000Z')); }) };
+    }
     if (/inbox\/messages/.test(url) && !/\$filter/.test(url)) return { value: inbox.filter(function (x) { return !moved[x.id]; }) };
     if (/inbox\/messages/.test(url)) {
       var ge = /ge (\S+Z)/.exec(url), lt = /lt (\S+Z)/.exec(url);

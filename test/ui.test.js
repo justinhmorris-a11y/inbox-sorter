@@ -12,12 +12,12 @@ const assert = require('assert');
   const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined /* set PW_CHROME only if Playwright's own Chromium is not installed */ });
   const shots = path.join(__dirname, 'shots'); fs.mkdirSync(shots, { recursive: true });
   const errors = []; let log0Created;
-  async function open(theme) {
+  async function open(theme, extra) {
     const page = await browser.newPage({ viewport: { width: 350, height: 900 }, deviceScaleFactor: 2 });
     page.on('pageerror', e => errors.push('pageerror: ' + e.message));
     page.on('console', m => { if (m.type() === 'error' && !/office\.js|ERR_FAILED|net::/.test(m.text())) errors.push('console: ' + m.text()); });
     await page.route('**/appsforoffice.microsoft.com/**', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
-    await page.goto('http://localhost:8123/taskpane.html?mock=1' + (theme ? '&theme=' + theme : ''));
+    await page.goto('http://localhost:8123/taskpane.html?mock=1' + (theme ? '&theme=' + theme : '') + (extra || ''));
     await page.waitForSelector('.section', { timeout: 10000 });
     return page;
   }
@@ -367,12 +367,19 @@ const assert = require('assert');
   assert.deepStrictEqual((await race.evaluate(() => window.MockLog.moves)).map(m => m.id).sort(), ['MOCK-12', 'MOCK-24', 'MOCK-5'], 'tidied exactly the highlighted emails');
   console.log('highlighted before the pane opened: Tidy usable, filed the 3 highlighted');
   await race.close();
-  // 'All unread': every unread inbox email whatever its date - the way round Outlook's 100-highlighted limit
-  const ur = await open();
+  // 'All unread': every unread inbox email from the last 12 months - the way round Outlook's 100-highlighted limit,
+  // matching Outlook's own unread count (it keeps 12 months on the PC); an unread email from 400 days ago is left out
+  const ur = await open(null, '&oldunread=1');
   await ur.selectOption('#range', 'unread');
   await ur.waitForFunction(() => /^All unread · 20 emails/.test(document.getElementById('summary').textContent), null, { timeout: 10000 });
   await ur.click('[data-act="toggle"][data-key="stay"]');
   assert.strictEqual(await ur.locator('[data-addr="reports@dezrezlegal.example"], [data-addr="andy@example-friend.com"]').count(), 0, 'read emails are not listed');
+  assert.strictEqual(await ur.locator('[data-addr="deals@old-shop.example"]').count(), 0, 'unread email older than 12 months is not listed');
+  const urSince = /receivedDateTime ge (\S+Z)/.exec(await ur.evaluate(() => window.MockLog.unreadUrl));
+  const yearAgo = new Date(); yearAgo.setFullYear(yearAgo.getFullYear() - 1);
+  assert.ok(urSince && Math.abs(new Date(urSince[1]) - yearAgo) < 2 * 86400000, 'unread read reaches back 12 months: ' + (urSince && urSince[1]));
+  const urAll = await ur.evaluate(() => window.MockGraph.handle('GET', '/me/mailFolders/inbox/messages?$filter=isRead eq false&$top=500'));
+  assert.ok(urAll.value.some(m => m.from.emailAddress.address === 'deals@old-shop.example'), 'the old unread email is really in the mock inbox');
   assert.ok(/Sports Direct\s*2/.test(await ur.textContent('.row[data-addr="donotreply@email.sportsdirect.com"] .who')), "yesterday's two unread Sports Direct emails counted, today's read one not");
   const urSummary = (await ur.textContent('#summary')).replace(/\s+/g, ' ').trim();
   console.log('all unread:', urSummary);
