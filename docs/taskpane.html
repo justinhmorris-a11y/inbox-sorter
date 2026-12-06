@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Inbox Sorter</title>
-  <link rel="stylesheet" href="taskpane.css?v=0b95efe">
+  <link rel="stylesheet" href="taskpane.css?v=6f55cfb">
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <script src="config.js?v=0b95efe"></script>
-  <script src="mock.js?v=0b95efe"></script>
-  <script src="msal-browser.min.js?v=0b95efe"></script>
-  <script src="engine.js?v=0b95efe"></script>
-  <script src="graph.js?v=0b95efe"></script>
+  <script src="config.js?v=6f55cfb"></script>
+  <script src="mock.js?v=6f55cfb"></script>
+  <script src="msal-browser.min.js?v=6f55cfb"></script>
+  <script src="engine.js?v=6f55cfb"></script>
+  <script src="graph.js?v=6f55cfb"></script>
 </head>
 <body>
   <header class="top">
@@ -22,6 +22,7 @@
           <option value="yesterday">Yesterday</option>
           <option value="7">Last 7 days</option>
           <option value="30">Last 30 days</option>
+          <option value="unread">All unread</option>
         </select>
         <button class="icon-btn" id="refresh" title="Refresh" aria-label="Refresh">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5a6.5 6.5 0 1 0 6.3 8.1.75.75 0 0 1 1.45.38A8 8 0 1 1 15.5 4.2V2.75a.75.75 0 0 1 1.5 0v3.5a.75.75 0 0 1-.75.75h-3.5a.75.75 0 0 1 0-1.5h1.9A6.47 6.47 0 0 0 10 3.5Z"/></svg>
@@ -44,6 +45,6 @@
 
   <div class="toast" id="toast" hidden></div>
   <p class="arrival" id="arrival"></p>
-  <script src="app.js?v=0b95efe"></script>
+  <script src="app.js?v=6f55cfb"></script>
 </body>
 </html>

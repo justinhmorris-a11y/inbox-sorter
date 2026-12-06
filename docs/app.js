@@ -99,10 +99,11 @@
     var n = new Date(), y = n.getFullYear(), m = n.getMonth(), d = n.getDate();
     if (key === 'today') return [new Date(y, m, d), new Date(y, m, d + 1)];
     if (key === 'yesterday') return [new Date(y, m, d - 1), new Date(y, m, d)];
+    if (key === 'unread') return [new Date(0), new Date(8.64e15)];   // any date: the open email is never 'outside' it, so no widening / hint
     var days = parseInt(key, 10) || 7;
     return [new Date(y, m, d - days + 1), new Date(y, m, d + 1)];
   }
-  function rangeLabel() { return { today: 'Today', yesterday: 'Yesterday', '7': 'Last 7 days', '30': 'Last 30 days' }[S.range] || 'Today'; }
+  function rangeLabel() { return { today: 'Today', yesterday: 'Yesterday', '7': 'Last 7 days', '30': 'Last 30 days', unread: 'All unread' }[S.range] || 'Today'; }
   function scopeLabel() { return S.focus ? 'Highlighted' : rangeLabel(); }
 
   // Each refresh gets a number; if the range changes while a read is in flight, the older read's result is thrown away.
@@ -114,7 +115,9 @@
     try {
       var r = rangeDates(S.range);
       if (!S.messages.length) showLoading('Reading ' + rangeLabel().toLowerCase() + '...');
-      var listed = await G.listInbox(r[0], r[1], function (n) { if (seq === refreshSeq && !S.focus) $('summary').textContent = 'Reading... ' + n + ' emails'; });
+      var progress = function (n) { if (seq === refreshSeq && !S.focus) $('summary').textContent = 'Reading... ' + n + ' emails'; };
+      // 'All unread': every unread email in the inbox, however old - Outlook only lets 100 be highlighted for an add-in
+      var listed = S.range === 'unread' ? await G.listInboxUnread(progress) : await G.listInbox(r[0], r[1], progress);
       if (seq !== refreshSeq || S.focus) return;
       S.messages = listed;
       S.senders = E.buildSenders(S.messages);
@@ -854,7 +857,7 @@
     var staying = S.rows.filter(function (r) { return r.dest === 'I'; });
 
     if (!S.messages.length) {
-      html += '<div class="state-box"><h2>Nothing here</h2><p>' + (S.focus ? 'None of the highlighted emails could be read.' : 'No email in the inbox for ' + esc(rangeLabel().toLowerCase()) + '.') + '</p></div>';
+      html += '<div class="state-box"><h2>Nothing here</h2><p>' + (S.focus ? 'None of the highlighted emails could be read.' : (S.range === 'unread' ? 'No unread email in the inbox.' : 'No email in the inbox for ' + esc(rangeLabel().toLowerCase()) + '.')) + '</p></div>';
     } else {
       // 1. suggestions
       if (sug.length) {

@@ -125,6 +125,7 @@
       var mine = inbox.filter(function (x) { return !moved[x.id] && x.from.emailAddress.address === fa; });
       return /\$count=true/.test(url) ? { '@odata.count': mine.length, value: mine.slice(0, 1) } : { value: mine };
     }
+    if (/inbox\/messages/.test(url) && /isRead eq false/.test(url)) return { value: inbox.filter(function (x) { return !moved[x.id] && !x.isRead; }) };
     if (/inbox\/messages/.test(url) && !/\$filter/.test(url)) return { value: inbox.filter(function (x) { return !moved[x.id]; }) };
     if (/inbox\/messages/.test(url)) {
       var ge = /ge (\S+Z)/.exec(url), lt = /lt (\S+Z)/.exec(url);

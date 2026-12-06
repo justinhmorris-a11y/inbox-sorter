@@ -132,6 +132,11 @@
     var url = '/me/mailFolders/inbox/messages?$filter=' + encodeURIComponent("from/emailAddress/address eq '" + String(address).replace(/'/g, "''") + "'") + '&' + INBOX_SELECT + '&$top=500';
     return pageAll(url, onProgress);
   }
+  /** Every unread inbox email, newest first (sorted here: Graph is picky about $orderby next to a $filter on another field). */
+  async function listInboxUnread(onProgress) {
+    var out = await pageAll('/me/mailFolders/inbox/messages?$filter=' + encodeURIComponent('isRead eq false') + '&' + INBOX_SELECT + '&$top=500', onProgress);
+    return out.sort(function (a, b) { return b.received - a.received; });
+  }
   /** The whole inbox, newest first. */
   async function listInboxAll(onProgress) {
     return pageAll('/me/mailFolders/inbox/messages?' + INBOX_SELECT + '&$orderby=' + encodeURIComponent('receivedDateTime desc') + '&$top=1000', onProgress);
@@ -337,7 +342,7 @@
   global.SorterGraph = {
     SetupError: SetupError, GraphError: GraphError,
     initAuth: initAuth, me: me, listInbox: listInbox, sentRecipients: sentRecipients, messageHeaders: messageHeaders, messageInfo: messageInfo, messagePreview: messagePreview, ewsId: ewsId, senderCounts: senderCounts,
-    moveMessage: moveMessage, setRead: setRead, inboxCountFrom: inboxCountFrom, listInboxFrom: listInboxFrom, listInboxAll: listInboxAll, wellKnownFolderId: wellKnownFolderId, listRules: listRules, createRule: createRule, deleteRule: deleteRule, listFolders: listFolders, createFolder: createFolder,
+    moveMessage: moveMessage, setRead: setRead, inboxCountFrom: inboxCountFrom, listInboxFrom: listInboxFrom, listInboxAll: listInboxAll, listInboxUnread: listInboxUnread, wellKnownFolderId: wellKnownFolderId, listRules: listRules, createRule: createRule, deleteRule: deleteRule, listFolders: listFolders, createFolder: createFolder,
     local: local, loadRules: loadRules, saveRules: saveRules
   };
 })(typeof self !== 'undefined' ? self : this);

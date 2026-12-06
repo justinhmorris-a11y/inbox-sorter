@@ -367,6 +367,16 @@ const assert = require('assert');
   assert.deepStrictEqual((await race.evaluate(() => window.MockLog.moves)).map(m => m.id).sort(), ['MOCK-12', 'MOCK-24', 'MOCK-5'], 'tidied exactly the highlighted emails');
   console.log('highlighted before the pane opened: Tidy usable, filed the 3 highlighted');
   await race.close();
+  // 'All unread': every unread inbox email whatever its date - the way round Outlook's 100-highlighted limit
+  const ur = await open();
+  await ur.selectOption('#range', 'unread');
+  await ur.waitForFunction(() => /^All unread · 20 emails/.test(document.getElementById('summary').textContent), null, { timeout: 10000 });
+  await ur.click('[data-act="toggle"][data-key="stay"]');
+  assert.strictEqual(await ur.locator('[data-addr="reports@dezrezlegal.example"], [data-addr="andy@example-friend.com"]').count(), 0, 'read emails are not listed');
+  assert.ok(/Sports Direct\s*2/.test(await ur.textContent('.row[data-addr="donotreply@email.sportsdirect.com"] .who')), "yesterday's two unread Sports Direct emails counted, today's read one not");
+  const urSummary = (await ur.textContent('#summary')).replace(/\s+/g, ' ').trim();
+  console.log('all unread:', urSummary);
+  await ur.close();
   // Outlook refusing the highlighted-emails call (older manifest) must not break the pane
   const refused = await browser.newPage();
   await refused.route('**/appsforoffice.microsoft.com/**', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
