@@ -201,7 +201,7 @@
 
   /** One message for the preview: who, when, subject and the body as plain text (no pictures, no live links). Reading it does not mark it read. */
   async function messagePreview(id) {
-    var m = await call('/me/messages/' + encodeURIComponent(id) + '?$select=subject,from,sender,receivedDateTime,isRead,body', { bodyText: true });
+    var m = await call('/me/messages/' + encodeURIComponent(id) + '?$select=subject,from,sender,receivedDateTime,isRead,parentFolderId,body', { bodyText: true });
     var out = mapMessage(Object.assign({ id: id }, m)); out.text = (m.body && m.body.content) || '';
     return out;
   }

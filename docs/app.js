@@ -25,6 +25,7 @@
     cross: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.7 3.7a.75.75 0 0 1 1.06 0L8 6.94l3.24-3.24a.75.75 0 1 1 1.06 1.06L9.06 8l3.24 3.24a.75.75 0 1 1-1.06 1.06L8 9.06 4.76 12.3a.75.75 0 0 1-1.06-1.06L6.94 8 3.7 4.76a.75.75 0 0 1 0-1.06Z"/></svg>',
     more: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="12.5" cy="8" r="1.25"/></svg>',
     junk: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill-rule="evenodd" d="M8 1.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13ZM5.04 3.97A5 5 0 0 1 12.03 10.97ZM10.97 12.03A5 5 0 0 1 3.97 5.04Z"/></svg>',
+    bin: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill-rule="evenodd" d="M6.5 1.75h3a.75.75 0 0 1 .75.75V3h2.5a.6.6 0 0 1 0 1.2h-9.5a.6.6 0 0 1 0-1.2h2.5v-.5a.75.75 0 0 1 .75-.75ZM4.3 5h7.4l-.68 7.65A1.5 1.5 0 0 1 9.53 14H6.47a1.5 1.5 0 0 1-1.49-1.35L4.3 5Zm1.3 1.2.6 6.33c.02.16.14.27.3.27h3c.16 0 .28-.11.3-.27l.6-6.33H5.6Z"/></svg>',
     chev: '<svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.2 2.2a.75.75 0 0 1 1.06 0l3.27 3.27a.75.75 0 0 1 0 1.06L5.26 9.8A.75.75 0 0 1 4.2 8.74L6.94 6 4.2 3.26a.75.75 0 0 1 0-1.06Z"/></svg>'
   };
 
@@ -545,7 +546,15 @@
     finally { S.busy = false; }
   }
 
-  async function tidy(only) {
+  // The bin buttons: these emails to Deleted Items now, no rule. Same path as Tidy, so Undo puts them back.
+  function deleteMail(msgs) {
+    msgs = msgs.filter(Boolean);
+    if (!msgs.length) return;
+    if (S.peek && msgs.some(function (m) { return m.id === S.peek.id; })) S.peek = null;
+    tidy(msgs.map(function (m) { return { msg: m, dest: 'D', why: 'deleted by you' }; }), 'Deleted');
+  }
+
+  async function tidy(only, verb) {
     var rows = Array.isArray(only) ? only : S.rows.filter(function (r) { return r.dest !== 'I'; });
     if (!rows.length || S.busy) return;
     S.busy = true; $('tidy').disabled = true; $('undo').disabled = true;
@@ -567,7 +576,7 @@
       S.senders = E.buildSenders(S.messages);
       S.busy = false;
       replan();
-      toast('Filed ' + plural(result.moved.length, 'email') + (result.failed ? ' (' + result.failed + ' could not be moved)' : ''), undo, 'Undo');
+      toast((verb || 'Filed') + ' ' + plural(result.moved.length, 'email') + (result.failed ? ' (' + result.failed + ' could not be moved)' : ''), undo, 'Undo');
       if (S.big && result.moved.length > 50) { S.big = null; G.local.remove('is.big.v1'); }   // the counts are stale now
     } catch (err) { S.busy = false; setProgress(null); showError(err); }
     finally { S.busy = false; }
@@ -757,7 +766,7 @@
     }
     return '<div class="peek" data-id="' + esc(p.id) + '">' + body
       + '<div class="foot"><span class="peek-note">Text only, no pictures or links. Looking here does not mark it read.</span>'
-      + '<span class="peek-acts"><button class="link" data-act="open-mail">Open in Outlook</button><button class="link" data-act="peek-close">Close</button></span></div></div>';
+      + '<span class="peek-acts"><button class="link" data-act="open-mail">Open in Outlook</button><button class="link" data-act="peek-delete" title="This email only, to Deleted Items - no rule">Delete</button><button class="link" data-act="peek-close">Close</button></span></div></div>';
   }
   // The full email in an Outlook window. Outlook wants an EWS id; the pane works with immutable REST ids.
   async function openInOutlook(id) {
@@ -789,8 +798,13 @@
         + '<button class="round no" data-act="reject" title="No - keep this sender in the inbox" aria-label="Reject">' + ICON.cross + '</button>';
     }
     // one click: Junk + mark as read, from now on (suggestions and senders with no rule yet; not people you write to)
-    if (opts.suggest || (!rule && as.kind !== 'people'))
+    var quick = opts.suggest || (!rule && as.kind !== 'people');
+    if (quick)
       acts += '<button class="round junk" data-act="junk" title="Junk: from now on this sender goes to Junk, marked as read" aria-label="Junk and mark as read">' + ICON.junk + '</button>';
+    // delete just the mail on screen from them, no rule. Same rows as Junk, so one click never bins a colleague's mail;
+    // not on Big senders either, where the count is the whole inbox rather than what is shown.
+    var shown = quick && !opts.tag && S.senders[a] ? S.senders[a].total : 0;
+    if (shown) acts += '<button class="round del" data-act="delete-sender" title="Delete ' + (shown === 1 ? 'this email' : 'these ' + shown + ' emails') + ' now (to Deleted Items) - no rule" aria-label="Delete ' + plural(shown, 'email') + '">' + ICON.bin + '</button>';
     acts += '<button class="round more" data-act="edit" title="Choose something else" aria-label="Choose a rule" aria-expanded="' + (S.editing === a) + '">' + ICON.more + '</button>';
     // suggestions: name, then folder + latest subject (the reason is the tooltip). Everything else: one line.
     var latestId = s.latest && s.latest.id, peekKey = (opts.tag ? 'b:' : 's:') + a;
@@ -815,7 +829,8 @@
     var note = r.group !== 'file' || r.why !== 'your rule' ? '<div class="why">' + esc(r.why) + (r.wouldBe ? ' · otherwise ' + esc(E.bucketName(r.wouldBe)) : '') + (r.markRead ? ' · will be marked read' : '') + '</div>' : (r.markRead ? '<div class="why">will be marked read</div>' : '');
     return '<div class="row msg slim" data-addr="' + esc(a) + '" data-id="' + esc(m.id) + '" title="' + esc(a) + ' - click to read it here"><div class="text"' + peekAttrs('m:' + m.id, m.id) + '>'
       + '<div class="one"><div class="who">' + (m.isRead ? '' : '<span class="unread-dot"></span>') + esc(m.fromName || a) + '</div><div class="what" title="' + esc(m.subject) + '">' + esc(m.subject) + '</div></div>' + note + '</div>'
-      + '<div class="acts">' + link + '<button class="round more" data-act="edit" aria-label="Change the rule" title="Change the rule for this sender" aria-expanded="' + (S.editing === a) + '">' + ICON.more + '</button></div></div>'
+      + '<div class="acts">' + link + '<button class="round del" data-act="delete-one" title="Delete this email now (to Deleted Items) - no rule" aria-label="Delete this email">' + ICON.bin + '</button>'
+      + '<button class="round more" data-act="edit" aria-label="Change the rule" title="Change the rule for this sender" aria-expanded="' + (S.editing === a) + '">' + ICON.more + '</button></div></div>'
       + peekHtml('m:' + m.id);
   }
 
@@ -844,7 +859,7 @@
       // 1. suggestions
       if (sug.length) {
         html += section('suggest', 'Suggested rules', sug.length,
-          '<p class="hint">Tick to approve, cross to keep that sender in the inbox, <span class="ico">' + ICON.junk + '</span> for Junk (marked read). Click a name to read the email here. <button class="link" data-act="approve-all">Approve all</button></p>',
+          '<p class="hint">Tick to approve, cross to keep that sender in the inbox, <span class="ico">' + ICON.junk + '</span> for Junk (marked read), <span class="ico">' + ICON.bin + '</span> to delete just these emails, no rule. Click a name to read the email here.<button class="link" data-act="approve-all">Approve all</button></p>',
           sug.map(function (s) { return senderRow(s, { suggest: true }); }).join(''));
       }
       // 2. ready to file
@@ -954,6 +969,9 @@
       else if (act === 'peek') { togglePeek(el.getAttribute('data-peek'), el.getAttribute('data-peek-id'), +el.getAttribute('data-of') || 0); }
       else if (act === 'peek-close') { S.peek = null; render(); }
       else if (act === 'open-mail') { openInOutlook(id); }
+      else if (act === 'delete-one') { deleteMail(S.messages.filter(function (m) { return m.id === id; })); }
+      else if (act === 'delete-sender') { deleteMail(S.messages.filter(function (m) { return m.from === address; })); }
+      else if (act === 'peek-delete') { deleteMail([S.messages.filter(function (m) { return m.id === id; })[0] || S.peekCache[id]]); }
       else if (act === 'card-more') { S.cardMore = true; render(); }
       else if (act === 'set') { setRule(address, el.getAttribute('data-code')); }
       else if (act === 'clear') { clearRule(address); }

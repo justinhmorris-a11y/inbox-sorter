@@ -281,6 +281,39 @@ const assert = require('assert');
   assert.strictEqual(pkLog.reads.length + pkLog.moves.length, 0, 'peeking marks nothing read and moves nothing');
   console.log('peek: cleaned text shown, Open in Outlook called, keyboard works,', pkLog.previews, 'previews fetched');
   await pk.close();
+
+  // bin buttons: delete mail now, no rule made; Undo puts it back
+  const dl = await open();
+  await dl.waitForFunction(() => /At arrival: 2 Outlook rules/.test(document.getElementById('arrival').textContent), null, { timeout: 15000 });
+  const w0 = await dl.evaluate(() => window.MockLog.storeWrites || 0);
+  const dlMoves = () => dl.evaluate(() => window.MockLog.moves);
+  // a suggestion row: Amazon offers' one email today
+  await dl.click('.row[data-addr="amazon-offers@amazon.co.uk"] [data-act="delete-sender"]');
+  await dl.waitForFunction(() => /Deleted 1 email/.test(document.getElementById('toast').textContent), null, { timeout: 10000 });
+  assert.deepStrictEqual(await dlMoves(), [{ id: 'MOCK-4', to: 'deleteditems' }], 'suggestion bin deleted its one email');
+  assert.strictEqual(await dl.locator('.row[data-addr="amazon-offers@amazon.co.uk"]').count(), 0, 'gone from the list');
+  // a ready-to-file row: EPSA would go to Junk by its rule; the bin sends it to Deleted Items instead
+  await dl.click('.row.msg[data-id="MOCK-5"] [data-act="delete-one"]');
+  await dl.waitForFunction(() => window.MockLog.moves.length === 2, null, { timeout: 10000 });
+  assert.deepStrictEqual((await dlMoves())[1], { id: 'MOCK-5', to: 'deleteditems' }, 'message-row bin');
+  // from the preview
+  await dl.click('.row[data-addr="friendupdates@facebookmail.com"] .text');
+  await dl.waitForSelector('.peek [data-act="peek-delete"]', { timeout: 10000 });
+  await dl.click('.peek [data-act="peek-delete"]');
+  await dl.waitForFunction(() => window.MockLog.moves.length === 3, null, { timeout: 10000 });
+  assert.deepStrictEqual((await dlMoves())[2], { id: 'MOCK-3', to: 'deleteditems' }, 'preview Delete');
+  assert.strictEqual(await dl.locator('.peek').count(), 0, 'preview closed with its email gone');
+  assert.strictEqual(await dl.evaluate(() => window.MockLog.storeWrites || 0), w0, 'no rule saved by any bin');
+  await dl.click('#undo');
+  await dl.waitForFunction(() => /put back/.test(document.getElementById('toast').textContent), null, { timeout: 10000 });
+  assert.deepStrictEqual((await dlMoves())[3], { id: 'MOCK-3', to: 'inbox' }, 'Undo puts the last one back');
+  // People rows (colleagues): no bin that deletes all their mail in one click
+  await dl.click('[data-act="toggle"][data-key="stay"]');
+  const dlPeople = await dl.evaluate(() => { let rows = 0, bins = 0, inPeople = false; for (const el of document.querySelectorAll('#main .sub, #main .row')) { if (el.classList.contains('sub')) inPeople = /^People/.test(el.textContent); else if (inPeople) { rows++; if (el.querySelector('[data-act="delete-sender"]')) bins++; } } return { rows, bins }; });
+  assert.ok(dlPeople.rows >= 1 && dlPeople.bins === 0, 'no sender bin on People rows: ' + JSON.stringify(dlPeople));
+  await dl.screenshot({ path: path.join(shots, '8-bins.png') });
+  console.log('bins: suggestion, message row and preview each deleted one email, no rule saved, undo restored');
+  await dl.close();
   // the open email is 3 days old: setting a rule on it widens the range to Last 7 days by itself, so Tidy can reach it
   await dark.waitForFunction(() => /^Last 7 days/.test(document.getElementById('summary').textContent), null, { timeout: 10000 });
   assert.strictEqual(await dark.locator('.card .hint').count(), 0, 'no hint needed once the range covers the email');
