@@ -17,6 +17,7 @@
       requirements: { isSetSupported: function () { return true; } },
       roamingSettings: { get: function (k) { return settings[k]; }, set: function (k, v) { settings[k] = v; }, saveAsync: function (cb) { cb({ status: 'succeeded' }); } },
       mailbox: { item: item, addHandlerAsync: function (type, fn) { handlers[type] = fn; }, convertToRestId: function (id) { return id; },
+        convertToEwsId: function (id) { return id; }, displayMessageForm: function (id) { global.MockLog.opened = id; },
         getSelectedItemsAsync: function (cb) { if (/[?&]noselect=1/.test(global.location.search)) throw new Error("Elevated permission is required to call the method: 'getSelectedItemsAsync'."); cb({ status: 'succeeded', value: highlighted.map(function (id) { return { itemId: id, itemType: 'Message' }; }) }); } }
     }
   };
@@ -55,6 +56,8 @@
     mail('info@emails.golfbreaks.com', 'Golfbreaks', 'Golfer, make the Algarve your next stop', 1, 8, 0)
   ];
   var headers = { unsub: [{ name: 'List-Unsubscribe', value: '<x>' }] };
+  // preview text as Outlook gives it for an HTML newsletter: invisible padding, link targets in <...>, runs of blank lines
+  var bodies = { 'amazon-offers@amazon.co.uk': 'Audible deals for Prime members͏ ‌ ͏ ‌ ͏\r\n\r\n\r\n\r\n\r\nStart your free trial<https://www.amazon.example/audible?ref=x>   \r\n\r\nUnsubscribe<https://www.amazon.example/unsub>\r\n' };
   var unsubSenders = { 'donotreply@email.sportsdirect.com': 1, 'friendupdates@facebookmail.com': 1, 'amazon-offers@amazon.co.uk': 1, 'info-uk@epsa.com': 1, 'info@emails.golfbreaks.com': 1, 'newsletter@progressiveguitar.example': 1 };
   var folders = [{ id: 'F-inbox', displayName: 'Inbox' }, { id: 'F-audit', displayName: 'Audit' }, { id: 'F-dez', displayName: 'DezRez' }, { id: 'F-hipz', displayName: 'Hipz' }, { id: 'F-ski', displayName: 'Ski erg' }, { id: 'F-trips', displayName: 'Trips' }];
   var moved = {}, storeMsg = null, serverRules = [], ruleN = 0;
@@ -96,6 +99,15 @@
     if (/sentitems\/messages/.test(url)) return { value: [{ toRecipients: [{ emailAddress: { address: 'andy@example-friend.com' } }], ccRecipients: [] }] };
     if (/inbox\/childFolders/.test(url)) return { value: [] };
     if (/\/me\/mailFolders\?/.test(url)) return { value: folders };
+    if (method === 'POST' && /\/me\/translateExchangeIds$/.test(url)) return { value: body.inputIds.map(function (i) { return { sourceId: i, targetId: 'EWS-' + i }; }) };
+    if ((m = /\/me\/messages\/([^?]+)\?\$select=subject,from/.exec(url))) {   // the preview: text body
+      var pv = inbox.filter(function (x) { return x.id === m[1]; })[0];
+      if (!pv) throw new Error('mock: no such message');
+      var pc = JSON.parse(JSON.stringify(pv));
+      pc.body = { contentType: 'text', content: bodies[pv.from.emailAddress.address] || ('Hi Justin,\n\nA made-up email from ' + pv.from.emailAddress.name + ': "' + pv.subject + '".') };
+      global.MockLog.previews = (global.MockLog.previews || 0) + 1;
+      return pc;
+    }
     if ((m = /\/me\/messages\/([^?]+)\?\$select=id,from/.exec(url))) {
       var one = inbox.filter(function (x) { return x.id === m[1]; })[0];
       if (!one) throw new Error('mock: no such message');

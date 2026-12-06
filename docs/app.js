@@ -13,6 +13,7 @@
     rules: E.emptyRules(), ctx: { sentTo: {}, myDomains: {}, evidence: {} },
     folders: [], selected: null, focus: null,   // focus: the emails highlighted in Outlook's list; while set, the pane shows and tidies only those
     editing: null, domainFlag: {}, readFlag: {}, arrivalFlag: {}, subjectText: {}, subjectOn: {},
+    peek: null, peekCache: {},   // peek: the preview open under a row { key, id, loading, msg, error }; one at a time
     arrival: null, arrivalTimer: null,   // arrival: last sync of the Outlook server rules { at, rules, senders, error } cardMore: false,
     open: { suggest: true, file: true, stay: false, big: false }, openDest: {},
     big: null, bigBusy: false, bigAssess: {},   // big senders: the whole-inbox count (cached a week) and how each was assessed
@@ -713,6 +714,63 @@
       + '<button class="link" data-act="range" data-range="' + want + '">Show ' + esc(labels[want]) + '</button></p>';
   }
 
+  // ------------------------------------------------------------------ peek: read an email inside the pane
+  // Plain text only (no pictures, no live links), so looking at suspected junk is safe; reading it here does not mark it read.
+  var PEEK_MAX = 4000;
+  function cleanPreview(t) {
+    return String(t || '').replace(/\r\n?/g, '\n')
+      .replace(/[͏​-‍⁠﻿­]/g, '')        // invisible padding newsletters put after the preview line
+      .replace(/<(?:https?:|mailto:)[^>\s]*>/gi, '')                   // 'Shop now<https://...>': the link target, not text
+      .replace(/[ \t   ]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  async function togglePeek(key, id, of) {
+    if (S.peek && S.peek.key === key) { S.peek = null; render(); return; }
+    var cached = S.peekCache[id];
+    var p = S.peek = { key: key, id: id, of: of, loading: !cached, msg: cached || null, error: null };
+    render();
+    if (cached) return;
+    try { p.msg = S.peekCache[id] = await G.messagePreview(id); }
+    catch (e) { p.error = e && e.status === 404 ? 'it has been moved or deleted since the list was read' : ((e && e.message) || String(e)); }
+    p.loading = false;
+    if (S.peek === p) render();
+  }
+  function peekHtml(key) {
+    var p = S.peek;
+    if (!p || p.key !== key) return '';
+    var body;
+    if (p.loading) body = '<p class="peek-note">Opening...</p>';
+    else if (p.error) body = '<p class="peek-note">Could not open this email: ' + esc(p.error) + '</p>';
+    else {
+      var m = p.msg, text = cleanPreview(m.text), when = m.received && !isNaN(m.received) ? m.received.toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+      body = '<div class="peek-subj">' + esc(m.subject) + '</div>'
+        + '<div class="peek-meta">' + esc(m.fromName && m.fromName.toLowerCase() !== m.from ? m.fromName + ' <' + m.from + '>' : m.from) + (when ? ' · ' + esc(when) : '') + (p.of > 1 ? ' · latest of ' + p.of : '') + '</div>'
+        + '<div class="peek-body">' + (text ? esc(text.length > PEEK_MAX ? text.slice(0, PEEK_MAX) + ' …' : text) : '<i>No text in this email - open it in Outlook to see it.</i>') + '</div>';
+    }
+    return '<div class="peek" data-id="' + esc(p.id) + '">' + body
+      + '<div class="foot"><span class="peek-note">Text only, no pictures or links. Looking here does not mark it read.</span>'
+      + '<span class="peek-acts"><button class="link" data-act="open-mail">Open in Outlook</button><button class="link" data-act="peek-close">Close</button></span></div></div>';
+  }
+  // The full email in an Outlook window. Outlook wants an EWS id; the pane works with immutable REST ids.
+  async function openInOutlook(id) {
+    var mb = Office.context.mailbox, target;
+    function failed(why) { toast('Outlook would not open it' + (why ? ' (' + why + ')' : '') + ' - it is still in your Inbox.', null); }
+    try { target = await G.ewsId(id); }
+    catch (e) {
+      console.warn('translateExchangeIds failed, trying convertToEwsId', e);
+      try { target = mb.convertToEwsId(id, Office.MailboxEnums.RestVersion.v2_0); } catch (e2) { target = id; }
+    }
+    try {
+      if (mb.displayMessageFormAsync) mb.displayMessageFormAsync(target, function (r) { if (r && r.status === 'failed') failed(r.error && r.error.message); });
+      else mb.displayMessageForm(target);
+    } catch (e) { failed(e && e.message); }
+  }
+  // the clickable name + subject of a row: opens the preview underneath
+  function peekAttrs(key, id, of) {
+    if (!id) return '';
+    return ' data-act="peek" data-peek="' + esc(key) + '" data-peek-id="' + esc(id) + '"' + (of > 1 ? ' data-of="' + of + '"' : '')
+      + ' role="button" tabindex="0" aria-expanded="' + !!(S.peek && S.peek.key === key) + '"';
+  }
+
   function senderRow(s, opts) {
     opts = opts || {};
     var a = s.address, rule = E.ruleFor(S.rules, a), as = opts.as || S.assessments[a] || {};
@@ -726,14 +784,16 @@
       acts += '<button class="round junk" data-act="junk" title="Junk: from now on this sender goes to Junk, marked as read" aria-label="Junk and mark as read">' + ICON.junk + '</button>';
     acts += '<button class="round more" data-act="edit" title="Choose something else" aria-label="Choose a rule" aria-expanded="' + (S.editing === a) + '">' + ICON.more + '</button>';
     // suggestions: name, then folder + latest subject (the reason is the tooltip). Everything else: one line.
-    var subject = esc(s.latest ? s.latest.subject : ''), tip = esc(a + (as.why ? ' - ' + as.why : ''));
+    var latestId = s.latest && s.latest.id, peekKey = (opts.tag ? 'b:' : 's:') + a;
+    var subject = esc(s.latest ? s.latest.subject : ''), tip = esc(a + (as.why ? ' - ' + as.why : '') + (latestId ? ' - click to read the latest email here' : ''));
     var who = '<div class="who">' + esc(s.name) + '<span class="n">' + (opts.tag ? esc(opts.tag) : s.total) + '</span></div>';
     var tag = opts.suggest ? pill(as.bucket) : (rule && (rule.bucket !== 'I' || rule.scope === 'domain') ? pill(rule.bucket) : '');
     var body = opts.suggest
       ? who + '<div class="what">' + tag + ' ' + subject + '</div>'
       : '<div class="one">' + who + tag + '<div class="what">' + subject + '</div></div>';
-    return '<div class="row' + (opts.suggest ? '' : ' slim') + '" data-addr="' + esc(a) + '" title="' + tip + '"><div class="text">' + body + '</div>'
+    return '<div class="row' + (opts.suggest ? '' : ' slim') + '" data-addr="' + esc(a) + '" title="' + tip + '"><div class="text"' + peekAttrs(peekKey, latestId, s.total) + '>' + body + '</div>'
       + '<div class="acts">' + acts + '</div></div>'
+      + peekHtml(peekKey)
       + (S.editing === a ? editorHtml(a, false) : '');
   }
 
@@ -744,9 +804,10 @@
       : r.group === 'kept' && r.wouldBe ? '<button class="link" data-act="file-anyway" title="You have seen it: file this one under ' + esc(E.bucketName(r.wouldBe)) + ' now">File anyway</button>' : '';
     if (r.rule && r.rule.scope === 'subject' && r.why === 'your rule') r = Object.assign({}, r, { why: 'your rule for "' + r.rule.has + '"' });
     var note = r.group !== 'file' || r.why !== 'your rule' ? '<div class="why">' + esc(r.why) + (r.wouldBe ? ' · otherwise ' + esc(E.bucketName(r.wouldBe)) : '') + (r.markRead ? ' · will be marked read' : '') + '</div>' : (r.markRead ? '<div class="why">will be marked read</div>' : '');
-    return '<div class="row msg slim" data-addr="' + esc(a) + '" data-id="' + esc(m.id) + '" title="' + esc(a) + '"><div class="text">'
+    return '<div class="row msg slim" data-addr="' + esc(a) + '" data-id="' + esc(m.id) + '" title="' + esc(a) + ' - click to read it here"><div class="text"' + peekAttrs('m:' + m.id, m.id) + '>'
       + '<div class="one"><div class="who">' + (m.isRead ? '' : '<span class="unread-dot"></span>') + esc(m.fromName || a) + '</div><div class="what" title="' + esc(m.subject) + '">' + esc(m.subject) + '</div></div>' + note + '</div>'
-      + '<div class="acts">' + link + '<button class="round more" data-act="edit" aria-label="Change the rule" title="Change the rule for this sender" aria-expanded="' + (S.editing === a) + '">' + ICON.more + '</button></div></div>';
+      + '<div class="acts">' + link + '<button class="round more" data-act="edit" aria-label="Change the rule" title="Change the rule for this sender" aria-expanded="' + (S.editing === a) + '">' + ICON.more + '</button></div></div>'
+      + peekHtml('m:' + m.id);
   }
 
   function section(key, title, count, extra, body) {
@@ -774,7 +835,7 @@
       // 1. suggestions
       if (sug.length) {
         html += section('suggest', 'Suggested rules', sug.length,
-          '<p class="hint">Tick to approve, cross to keep that sender in the inbox, <span class="ico">' + ICON.junk + '</span> for Junk (marked read). <button class="link" data-act="approve-all">Approve all</button></p>',
+          '<p class="hint">Tick to approve, cross to keep that sender in the inbox, <span class="ico">' + ICON.junk + '</span> for Junk (marked read). Click a name to read the email here. <button class="link" data-act="approve-all">Approve all</button></p>',
           sug.map(function (s) { return senderRow(s, { suggest: true }); }).join(''));
       }
       // 2. ready to file
@@ -881,6 +942,9 @@
       else if (act === 'approve-all') { approveAll(); }
       else if (act === 'edit') { S.editing = S.editing === address ? null : address; render(); }
       else if (act === 'close') { S.editing = null; render(); }
+      else if (act === 'peek') { togglePeek(el.getAttribute('data-peek'), el.getAttribute('data-peek-id'), +el.getAttribute('data-of') || 0); }
+      else if (act === 'peek-close') { S.peek = null; render(); }
+      else if (act === 'open-mail') { openInOutlook(id); }
       else if (act === 'card-more') { S.cardMore = true; render(); }
       else if (act === 'set') { setRule(address, el.getAttribute('data-code')); }
       else if (act === 'clear') { clearRule(address); }
@@ -922,6 +986,10 @@
         var rule = E.ruleFor(S.rules, address);
         if (rule) setRule(address, rule.bucket); else render();
       }
+    });
+    // the clickable row text is not a real button: Enter / Space open the preview too
+    $('main').addEventListener('keydown', function (e) {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.getAttribute && e.target.getAttribute('data-act') === 'peek') { e.preventDefault(); e.target.click(); }
     });
     // live typing in the subject box only updates state; the rule is written when a destination is chosen
     $('main').addEventListener('input', function (e) {

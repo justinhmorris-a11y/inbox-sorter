@@ -254,6 +254,33 @@ const assert = require('assert');
   assert.strictEqual(people.junk, 0, 'no junk button on People rows');
   console.log('one-click junk: rule J + read + arrival, Outlook rule "Junk, read" created');
   await jk.close();
+
+  // peek: click a suggestion's name to read its latest email in the pane - text only, nothing marked read
+  const pk = await open();
+  await pk.click('.row[data-addr="amazon-offers@amazon.co.uk"] .text');
+  await pk.waitForSelector('.peek .peek-body', { timeout: 10000 });
+  const pkText = await pk.textContent('.peek .peek-body');
+  assert.strictEqual(pkText, 'Audible deals for Prime members\n\nStart your free trial\n\nUnsubscribe', 'cleaned preview: ' + JSON.stringify(pkText));
+  assert.ok(/Prime member, don't forget/.test(await pk.textContent('.peek .peek-subj')), 'preview shows the subject');
+  assert.ok(/amazon-offers@amazon\.co\.uk/.test(await pk.textContent('.peek .peek-meta')), 'preview shows the address');
+  assert.strictEqual(await pk.locator('.peek a, .peek img').count(), 0, 'no links or pictures in the preview');
+  await pk.screenshot({ path: path.join(shots, '7-peek.png') });
+  await pk.click('.peek [data-act="open-mail"]');
+  await pk.waitForFunction(() => window.MockLog.opened, null, { timeout: 5000 });
+  assert.strictEqual(await pk.evaluate(() => window.MockLog.opened), 'EWS-MOCK-4', 'Open in Outlook uses the EWS id');
+  await pk.click('.row[data-addr="amazon-offers@amazon.co.uk"] .text');
+  assert.strictEqual(await pk.locator('.peek').count(), 0, 'second click closes the preview');
+  // keyboard: Enter on a focused row opens it; a ready-to-file row opens that very email
+  await pk.focus('.row[data-addr="friendupdates@facebookmail.com"] .text');
+  await pk.keyboard.press('Enter');
+  await pk.waitForFunction(() => /Daisy posted/.test((document.querySelector('.peek .peek-subj') || {}).textContent || ''), null, { timeout: 5000 });
+  await pk.click('.row.msg .text');
+  await pk.waitForFunction(() => /A made-up email from/.test((document.querySelector('.peek .peek-body') || {}).textContent || ''), null, { timeout: 5000 });
+  assert.strictEqual(await pk.locator('.peek').count(), 1, 'one preview at a time');
+  const pkLog = await pk.evaluate(() => window.MockLog);
+  assert.strictEqual(pkLog.reads.length + pkLog.moves.length, 0, 'peeking marks nothing read and moves nothing');
+  console.log('peek: cleaned text shown, Open in Outlook called, keyboard works,', pkLog.previews, 'previews fetched');
+  await pk.close();
   // the open email is 3 days old: setting a rule on it widens the range to Last 7 days by itself, so Tidy can reach it
   await dark.waitForFunction(() => /^Last 7 days/.test(document.getElementById('summary').textContent), null, { timeout: 10000 });
   assert.strictEqual(await dark.locator('.card .hint').count(), 0, 'no hint needed once the range covers the email');

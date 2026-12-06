@@ -199,6 +199,21 @@
     return out;
   }
 
+  /** One message for the preview: who, when, subject and the body as plain text (no pictures, no live links). Reading it does not mark it read. */
+  async function messagePreview(id) {
+    var m = await call('/me/messages/' + encodeURIComponent(id) + '?$select=subject,from,sender,receivedDateTime,isRead,body', { bodyText: true });
+    var out = mapMessage(Object.assign({ id: id }, m)); out.text = (m.body && m.body.content) || '';
+    return out;
+  }
+
+  /** The id Outlook's own 'open this email' call wants (EWS format), from the immutable REST id the pane works with. */
+  async function ewsId(id) {
+    var r = await call('/me/translateExchangeIds', { method: 'POST', body: { inputIds: [id], sourceIdType: 'restImmutableEntryId', targetIdType: 'ewsId' } });
+    var hit = r && r.value && r.value[0];
+    if (!hit || !hit.targetId) throw new Error('no EWS id for that email');
+    return hit.targetId;
+  }
+
   async function setRead(id, isRead) {
     return call('/me/messages/' + encodeURIComponent(id), { method: 'PATCH', body: { isRead: !!isRead } });
   }
@@ -321,7 +336,7 @@
 
   global.SorterGraph = {
     SetupError: SetupError, GraphError: GraphError,
-    initAuth: initAuth, me: me, listInbox: listInbox, sentRecipients: sentRecipients, messageHeaders: messageHeaders, messageInfo: messageInfo, senderCounts: senderCounts,
+    initAuth: initAuth, me: me, listInbox: listInbox, sentRecipients: sentRecipients, messageHeaders: messageHeaders, messageInfo: messageInfo, messagePreview: messagePreview, ewsId: ewsId, senderCounts: senderCounts,
     moveMessage: moveMessage, setRead: setRead, inboxCountFrom: inboxCountFrom, listInboxFrom: listInboxFrom, listInboxAll: listInboxAll, wellKnownFolderId: wellKnownFolderId, listRules: listRules, createRule: createRule, deleteRule: deleteRule, listFolders: listFolders, createFolder: createFolder,
     local: local, loadRules: loadRules, saveRules: saveRules
   };
