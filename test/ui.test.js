@@ -237,6 +237,23 @@ const assert = require('assert');
   console.log('apply at arrival: seeded rules synced, newsletters-read rule added, then removed on untick');
 
   await rd.close();
+  // one-click Junk on a suggestion: Junk + mark as read + at arrival, without opening the editor
+  const jk = await open();
+  await jk.click('.row[data-addr="amazon-offers@amazon.co.uk"] [data-act="junk"]');
+  const jkToast = (await jk.textContent('#toast')).replace(/\s+/g, ' ');
+  assert.ok(/Rule saved: Amazon\.co\.uk → Junk, mark as read, at arrival/.test(jkToast), 'junk toast: ' + jkToast);
+  assert.strictEqual(await jk.locator('.row[data-addr="amazon-offers@amazon.co.uk"] [data-act="approve"]').count(), 0, 'no longer a suggestion');
+  assert.ok(/will be marked read/.test(await jk.textContent('#main')), 'ready-to-file row says it will be marked read');
+  await jk.waitForFunction(() => window.MockLog.rules.some(r => /Junk, read/.test(r.displayName)), null, { timeout: 15000 });
+  const jkRule = (await jk.evaluate(() => window.MockLog.rules)).filter(r => /Junk, read/.test(r.displayName))[0];
+  assert.ok(jkRule.conditions.fromAddresses[0].emailAddress.address === 'amazon-offers@amazon.co.uk' && jkRule.actions.markAsRead === true && jkRule.actions.moveToFolder === 'WK-junkemail', 'junk-read rule: ' + JSON.stringify(jkRule));
+  // people you write to get no junk button
+  await jk.click('[data-act="toggle"][data-key="stay"]');
+  const people = await jk.evaluate(() => { let rows = 0, junk = 0, inPeople = false; for (const el of document.querySelectorAll('#main .sub, #main .row')) { if (el.classList.contains('sub')) inPeople = /^People/.test(el.textContent); else if (inPeople) { rows++; if (el.querySelector('[data-act="junk"]')) junk++; } } return { rows, junk }; });
+  assert.ok(people.rows >= 1, 'mock has People rows to check');
+  assert.strictEqual(people.junk, 0, 'no junk button on People rows');
+  console.log('one-click junk: rule J + read + arrival, Outlook rule "Junk, read" created');
+  await jk.close();
   // the open email is 3 days old: setting a rule on it widens the range to Last 7 days by itself, so Tidy can reach it
   await dark.waitForFunction(() => /^Last 7 days/.test(document.getElementById('summary').textContent), null, { timeout: 10000 });
   assert.strictEqual(await dark.locator('.card .hint').count(), 0, 'no hint needed once the range covers the email');

@@ -23,6 +23,7 @@
     check: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.7 3.8a.75.75 0 0 1 0 1.06l-7 7a.75.75 0 0 1-1.06 0l-3.3-3.3a.75.75 0 1 1 1.06-1.06l2.77 2.77 6.47-6.47a.75.75 0 0 1 1.06 0Z"/></svg>',
     cross: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.7 3.7a.75.75 0 0 1 1.06 0L8 6.94l3.24-3.24a.75.75 0 1 1 1.06 1.06L9.06 8l3.24 3.24a.75.75 0 1 1-1.06 1.06L8 9.06 4.76 12.3a.75.75 0 0 1-1.06-1.06L6.94 8 3.7 4.76a.75.75 0 0 1 0-1.06Z"/></svg>',
     more: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="12.5" cy="8" r="1.25"/></svg>',
+    junk: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill-rule="evenodd" d="M8 1.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13ZM5.04 3.97A5 5 0 0 1 12.03 10.97ZM10.97 12.03A5 5 0 0 1 3.97 5.04Z"/></svg>',
     chev: '<svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.2 2.2a.75.75 0 0 1 1.06 0l3.27 3.27a.75.75 0 0 1 0 1.06L5.26 9.8A.75.75 0 0 1 4.2 8.74L6.94 6 4.2 3.26a.75.75 0 0 1 0-1.06Z"/></svg>'
   };
 
@@ -223,9 +224,9 @@
     var dom = domainOf(address);
     if (usesDomain(address) && canUseDomain(address)) S.rules.domains[dom] = code;
     else S.rules.senders[address] = code;
-    var b = E.splitCode(code).bucket;
-    var label = (b === 'I' ? 'keep in inbox' : b === 'D' ? 'delete' : E.bucketName(b)) + (E.splitCode(code).read ? ', mark as read' : '') + (E.splitCode(code).arrival ? ', at arrival' : '');
-    afterRuleChange(quiet ? null : 'Rule saved: ' + senderName(address) + ' → ' + (b === 'D' ? 'Deleted Items' : b === 'J' ? 'Junk' : label));
+    var sc = E.splitCode(code), b = sc.bucket;
+    var label = (b === 'I' ? 'keep in inbox' : b === 'D' ? 'Deleted Items' : b === 'J' ? 'Junk' : E.bucketName(b)) + (sc.read ? ', mark as read' : '') + (sc.arrival ? ', at arrival' : '');
+    afterRuleChange(quiet ? null : 'Rule saved: ' + senderName(address) + ' → ' + label);
     if (!quiet && b !== 'I') offerBacklog(address, b);
   }
 
@@ -720,6 +721,9 @@
       acts += '<button class="round yes" data-act="approve" title="Approve: always ' + esc(E.bucketName(as.bucket)) + '" aria-label="Approve">' + ICON.check + '</button>'
         + '<button class="round no" data-act="reject" title="No - keep this sender in the inbox" aria-label="Reject">' + ICON.cross + '</button>';
     }
+    // one click: Junk + mark as read, from now on (suggestions and senders with no rule yet; not people you write to)
+    if (opts.suggest || (!rule && as.kind !== 'people'))
+      acts += '<button class="round junk" data-act="junk" title="Junk: from now on this sender goes to Junk, marked as read" aria-label="Junk and mark as read">' + ICON.junk + '</button>';
     acts += '<button class="round more" data-act="edit" title="Choose something else" aria-label="Choose a rule" aria-expanded="' + (S.editing === a) + '">' + ICON.more + '</button>';
     // suggestions: name, then folder + latest subject (the reason is the tooltip). Everything else: one line.
     var subject = esc(s.latest ? s.latest.subject : ''), tip = esc(a + (as.why ? ' - ' + as.why : ''));
@@ -770,7 +774,7 @@
       // 1. suggestions
       if (sug.length) {
         html += section('suggest', 'Suggested rules', sug.length,
-          '<p class="hint">Tick to approve, cross to keep that sender in the inbox. <button class="link" data-act="approve-all">Approve all</button></p>',
+          '<p class="hint">Tick to approve, cross to keep that sender in the inbox, <span class="ico">' + ICON.junk + '</span> for Junk (marked read). <button class="link" data-act="approve-all">Approve all</button></p>',
           sug.map(function (s) { return senderRow(s, { suggest: true }); }).join(''));
       }
       // 2. ready to file
@@ -873,6 +877,7 @@
       else if (act === 'sweep-run') { runSweep(el.getAttribute('data-code') || null); }
       else if (act === 'sweep-cancel') { sweepPlan = null; render(); }
       else if (act === 'reject') { setRule(address, 'I'); }
+      else if (act === 'junk') { S.readFlag[address] = true; S.arrivalFlag[address] = true; setRule(address, 'J'); delete S.readFlag[address]; delete S.arrivalFlag[address]; }
       else if (act === 'approve-all') { approveAll(); }
       else if (act === 'edit') { S.editing = S.editing === address ? null : address; render(); }
       else if (act === 'close') { S.editing = null; render(); }
